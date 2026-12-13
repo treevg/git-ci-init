@@ -3,6 +3,15 @@ name: 📸 Snapshot
 on:
   workflow_dispatch:
     inputs:
+      bump:
+        description: 'Base SemVer bump for pre-release version'
+        required: false
+        default: 'patch'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
       run_tests:
         description: 'Run automated test suite before pre-release'
         required: false
@@ -21,6 +30,7 @@ jobs:
   snapshot:
     uses: treevg/github-workflows/.github/workflows/snapshot.yml@v1
     with:
+      bump: ${{ inputs.bump }}
       run_tests: ${{ inputs.run_tests }}
       dry_run: ${{ inputs.dry_run }}
     secrets: inherit

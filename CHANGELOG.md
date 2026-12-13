@@ -8,10 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - `-s` / `--standalone` option to `git ci-init` for scaffolding dependency-less, self-contained workflows and embedding `release_version.py` locally with zero external repository dependencies.
+- Optional `bump` (`patch`, `minor`, `major`) input to generated `snapshot.yml` workflows (in both reusable caller and `--standalone` modes).
 
 ### Changed
 - Converted default bootstrapped workflows into lightweight reusable caller workflows delegating to `treevg/github-workflows@v1`.
 - Removed local `release_version.py` script generation from default mode as release automation is now centralized in `treevg/github-workflows`.
+- Updated `--standalone` mode `snapshot.yml` and embedded `release_version.py` to use `rc` for default-branch snapshots and avoid pushing `prepare-release` commits back to the default branch.
 
 ## [3.0.1] -- 2026-11-27
 ### Changed
