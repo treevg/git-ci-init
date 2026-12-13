@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [unreleased]
 
+## [3.1.0] -- 2026-12-13
 ### Added
 - `-s` / `--standalone` option to `git ci-init` for scaffolding dependency-less, self-contained workflows and embedding `release_version.py` locally with zero external repository dependencies.
 - Optional `bump` (`patch`, `minor`, `major`) input to generated `snapshot.yml` workflows (in both reusable caller and `--standalone` modes).
