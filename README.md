@@ -20,9 +20,9 @@ your-repo/
 │           └── action.yml         # Deployment execution composite action (staging snapshots & prod releases)
 ├── .github/
 │   └── workflows/
-│       ├── ci.yml                 # Reusable CI caller invoking treevg/github-workflows@v1
-│       ├── release.yml            # Reusable Release caller invoking treevg/github-workflows@v1
-│       └── snapshot.yml           # Reusable Snapshot caller invoking treevg/github-workflows@v1
+│       ├── ci.yml                 # Reusable CI caller invoking treevg/github-workflows@v2
+│       ├── release.yml            # Reusable Release caller invoking treevg/github-workflows@v2
+│       └── snapshot.yml           # Reusable Snapshot caller invoking treevg/github-workflows@v2
 └── CHANGELOG.md                   # Keep a Changelog template with the ## [unreleased] placeholder
 ```
 
@@ -93,13 +93,13 @@ Bootstraps self-contained workflows and embeds `release_version.py` locally with
 ## The Bootstrapped Components
 
 ### 1. Matrix CI Caller Workflow (`.github/workflows/ci.yml`)
-Thin caller workflow invoking `treevg/github-workflows/.github/workflows/ci.yml@v1` to execute cross-platform matrix testing (Ubuntu + macOS) and PR changelog validation.
+Thin caller workflow invoking `treevg/github-workflows/.github/workflows/ci.yml@v2` to execute cross-platform matrix testing (Ubuntu + macOS) and PR changelog validation.
 
 ### 2. SemVer Release Caller Workflow (`.github/workflows/release.yml`)
-Thin caller workflow invoking `treevg/github-workflows/.github/workflows/release.yml@v1` for official SemVer releases on `main`, running test/prep/deploy hooks, atomic commit/tag, and GitHub Releases.
+Thin caller workflow invoking `treevg/github-workflows/.github/workflows/release.yml@v2` for official changelog-driven SemVer releases on `main`, automatically inferring `major`, `minor`, or `patch` from `## [unreleased]` in `CHANGELOG.md`, running test/prep/deploy hooks, atomic commit/tag, and GitHub Releases.
 
 ### 3. Branch Snapshot Caller Workflow (`.github/workflows/snapshot.yml`)
-Thin caller workflow invoking `treevg/github-workflows/.github/workflows/snapshot.yml@v1` for branch pre-releases, running test/prep/staging deploy hooks, and GitHub Pre-Releases.
+Thin caller workflow invoking `treevg/github-workflows/.github/workflows/snapshot.yml@v2` for changelog-driven pre-releases (falling back to `patch` when `## [unreleased]` is empty), running test/prep/staging deploy hooks, and GitHub Pre-Releases.
 
 ### 4. Modular Test Action Stub (`.ci/actions/run-tests/action.yml`)
 A composite GitHub Action invoked by `ci.yml`, `release.yml`, and `snapshot.yml`. Houses the test execution commands (e.g., pytest, npm test, cargo test, ./tests/run_tests.sh) in a single shared file so tests are configured in one place across all workflows.
