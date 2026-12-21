@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [unreleased]
 
+## [3.2.0] -- 2026-12-21
 ### Changed
 - Upgraded generated reusable caller workflows and this repository's workflows to `treevg/github-workflows@v2`, replacing manual `bump` dropdowns with automatic changelog-driven SemVer bump detection (`detect_bump_from_changelog`).
 - Updated `--standalone` mode `release.yml`, `snapshot.yml`, and embedded `.github/scripts/release_version.py` to infer SemVer bumps from `## [unreleased]` in `CHANGELOG.md` instead of using `bump` dropdowns.
