@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [unreleased]
+
+## [3.3.0] -- 2026-12-22
 ### Changed
 - Moved project customization hook actions from `.ci/actions/*` back into the standard `.github/actions/*` directory (automatically migrating existing `.ci/actions/*` hooks on `--update`) and upgraded reusable caller workflows to `treevg/github-workflows@v3`.
 - Updated reusable `release.yml` caller template to expose the optional `version` input and removed unnecessary `secrets: inherit` from caller workflow templates.
