@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [unreleased]
+### Changed
+- Moved project customization hook actions from `.ci/actions/*` back into the standard `.github/actions/*` directory (automatically migrating existing `.ci/actions/*` hooks on `--update`) and upgraded reusable caller workflows to `treevg/github-workflows@v3`.
+- Updated reusable `release.yml` caller template to expose the optional `version` input and removed unnecessary `secrets: inherit` from caller workflow templates.
+- Synced `--standalone` workflows (`ci.yml`, `release.yml`, `snapshot.yml`) and embedded `release_version.py` with `github-workflows@v3` hardening: Node 24 actions (`@v7`), PR title injection fix, 2-job atomic push before deploy, concurrency/timeouts, pre-`1.0.0` SemVer breaking rules, `--version` override, and changelog release notes.
 
 ## [3.2.0] -- 2026-12-21
 ### Changed
