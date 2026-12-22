@@ -20,13 +20,13 @@ Files bootstrapped:
   .github/workflows/ci.yml        Reusable CI caller (matrix testing & PR changelog linter)
   .github/workflows/release.yml   Reusable Release caller (SemVer release & deployment)
   .github/workflows/snapshot.yml  Reusable Snapshot caller (branch pre-release & staging deploy)
-  .ci/actions/run-tests/action.yml            Project test execution hook composite action
-  .ci/actions/prepare-release/action.yml      Project codebase preparation hook
-  .ci/actions/deploy/action.yml               Project deployment execution hook (staging & prod)
+  .github/actions/run-tests/action.yml        Project test execution hook composite action
+  .github/actions/prepare-release/action.yml  Project codebase preparation hook
+  .github/actions/deploy/action.yml           Project deployment execution hook (staging & prod)
   CHANGELOG.md                    Keep a Changelog template with ## [unreleased]
 
 Options:
-  -u, --update      Update workflows and tools without modifying CHANGELOG.md or custom actions in .ci/actions/.
+  -u, --update      Update workflows and tools without modifying CHANGELOG.md or custom actions in .github/actions/.
   -s, --standalone  Generate self-contained, dependency-less CI (embeds release scripts locally with zero external repo dependency).
   -f, --force       Overwrite existing files if they already exist.
   -n, --dry-run     Show what files would be created without writing them.
@@ -109,9 +109,9 @@ if [ "$STANDALONE" = true ]; then
     ".github/workflows/ci.yml"
     ".github/workflows/release.yml"
     ".github/workflows/snapshot.yml"
-    ".ci/actions/run-tests/action.yml"
-    ".ci/actions/prepare-release/action.yml"
-    ".ci/actions/deploy/action.yml"
+    ".github/actions/run-tests/action.yml"
+    ".github/actions/prepare-release/action.yml"
+    ".github/actions/deploy/action.yml"
     ".github/scripts/release_version.py"
     "CHANGELOG.md"
   )
@@ -120,9 +120,9 @@ else
     ".github/workflows/ci.yml"
     ".github/workflows/release.yml"
     ".github/workflows/snapshot.yml"
-    ".ci/actions/run-tests/action.yml"
-    ".ci/actions/prepare-release/action.yml"
-    ".ci/actions/deploy/action.yml"
+    ".github/actions/run-tests/action.yml"
+    ".github/actions/prepare-release/action.yml"
+    ".github/actions/deploy/action.yml"
     "CHANGELOG.md"
   )
 fi
@@ -132,7 +132,7 @@ for rel in "${FILES_TO_CREATE[@]}"; do
   full="$REPO_ROOT/$rel"
   if [ -e "$full" ]; then
     if [ "$UPDATE" = true ]; then
-      if [ "$rel" = "CHANGELOG.md" ] || [[ "$rel" == .ci/actions/* ]]; then
+      if [ "$rel" = "CHANGELOG.md" ] || [[ "$rel" == .github/actions/* ]]; then
         echo "  [preserve]  $rel (preserves custom configuration)"
       else
         echo "  [update]    $rel"
@@ -153,8 +153,24 @@ if [ "$DRY_RUN" = true ]; then
   exit 0
 fi
 
+# Migrate legacy .ci/actions/ to .github/actions/ before writing stubs so existing custom hooks are preserved
+if [ -d "$REPO_ROOT/.ci/actions" ]; then
+  mkdir -p "$REPO_ROOT/.github/actions"
+  for action_dir in "$REPO_ROOT/.ci/actions"/*; do
+    if [ -d "$action_dir" ]; then
+      base_action=$(basename "$action_dir")
+      if [ ! -d "$REPO_ROOT/.github/actions/$base_action" ]; then
+        echo "--> Migrating .ci/actions/$base_action -> .github/actions/$base_action..."
+        mv "$action_dir" "$REPO_ROOT/.github/actions/$base_action"
+      fi
+    fi
+  done
+  rmdir "$REPO_ROOT/.ci/actions" 2>/dev/null || true
+  rmdir "$REPO_ROOT/.ci" 2>/dev/null || true
+fi
+
 # Ensure parent directories exist
-mkdir -p "$REPO_ROOT/.github/workflows" "$REPO_ROOT/.ci/actions/run-tests" "$REPO_ROOT/.ci/actions/prepare-release" "$REPO_ROOT/.ci/actions/deploy"
+mkdir -p "$REPO_ROOT/.github/workflows" "$REPO_ROOT/.github/actions/run-tests" "$REPO_ROOT/.github/actions/prepare-release" "$REPO_ROOT/.github/actions/deploy"
 if [ "$STANDALONE" = true ]; then
   mkdir -p "$REPO_ROOT/.github/scripts"
 fi
@@ -164,7 +180,7 @@ should_write() {
   local full_path="$REPO_ROOT/$rel"
   
   if [ "$UPDATE" = true ]; then
-    if [ "$rel" = "CHANGELOG.md" ] || [[ "$rel" == .ci/actions/* ]]; then
+    if [ "$rel" = "CHANGELOG.md" ] || [[ "$rel" == .github/actions/* ]]; then
       if [ -e "$full_path" ]; then
         return 1
       fi
@@ -193,38 +209,57 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Test Suite (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
     steps:
       - name: 📥 Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: 🧪 Run Automated Tests
-        uses: ./.ci/actions/run-tests
+        if: hashFiles('.github/actions/run-tests/action.yml') != ''
+        uses: ./.github/actions/run-tests
+
+      - name: 🧪 Fallback Test Runner
+        if: hashFiles('.github/actions/run-tests/action.yml') == '' && hashFiles('tests/run_tests.sh') != ''
+        run: |
+          chmod +x tests/run_tests.sh
+          ./tests/run_tests.sh
 
   changelog:
     name: 📝 Lint Changelog (PR)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: github.event_name == 'pull_request'
     steps:
       - name: 📥 Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: 🔍 Verify CHANGELOG.md was updated
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          if echo "${{ github.event.pull_request.title }}" | grep -iq "\[skip changelog\]"; then
+          if printf '%s\n' "$PR_TITLE" | grep -iq "\[skip changelog\]"; then
             echo "Skipping changelog check: '[skip changelog]' found in PR title."
             exit 0
           fi
-          git fetch origin ${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }} || true
-          if git diff --name-only origin/${{ github.base_ref }}...HEAD | grep -q "^CHANGELOG\.md$"; then
+          if [ ! -f "CHANGELOG.md" ]; then
+            echo "No CHANGELOG.md found in repository. Skipping check."
+            exit 0
+          fi
+          git fetch origin "$BASE_REF:refs/remotes/origin/$BASE_REF" || true
+          if git diff --name-only "origin/$BASE_REF...HEAD" | grep -q "^CHANGELOG\.md$"; then
             echo "✓ CHANGELOG.md has been modified in this pull request."
           else
             echo "::error file=CHANGELOG.md::No changes detected in CHANGELOG.md! Please document your changes under '## [unreleased]' (or include '[skip changelog]' in the PR title if exempt)."
@@ -247,7 +282,7 @@ permissions:
 
 jobs:
   ci:
-    uses: treevg/github-workflows/.github/workflows/ci.yml@v2
+    uses: treevg/github-workflows/.github/workflows/ci.yml@v3
 EOF
   fi
 fi
@@ -261,6 +296,11 @@ name: 🏷️ Release
 on:
   workflow_dispatch:
     inputs:
+      version:
+        description: 'Exact version (X.Y.Z), empty = infer from CHANGELOG.md'
+        required: false
+        default: ''
+        type: string
       dry_run:
         description: 'Dry run (preview release without committing, tagging, or pushing)'
         required: false
@@ -274,86 +314,135 @@ jobs:
   release:
     name: 🚀 Create Release & Tag
     runs-on: ubuntu-latest
-    if: github.ref_name == 'main'
+    timeout-minutes: 60
+    if: github.ref == 'refs/heads/main'
+    concurrency:
+      group: ${{ inputs.dry_run && format('release-dry-run-{0}', github.run_id) || 'github-workflows-release' }}
+      cancel-in-progress: false
+    outputs:
+      version: ${{ steps.version_bump.outputs.version }}
+      notes: ${{ steps.notes.outputs.notes }}
     steps:
       - name: 📥 Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: 🐍 Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.x'
 
-      - name: 🔢 Bump Version & Update Changelog
+      - name: 🔢 Determine Version & Update Changelog
         id: version_bump
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           ARGS=(release)
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
+          if [ -n "$REQUESTED_VERSION" ]; then
+            ARGS+=("--version=$REQUESTED_VERSION")
+          fi
+          if [ "$DRY_RUN" = "true" ]; then
             ARGS+=(--dry-run)
           fi
           python3 .github/scripts/release_version.py "${ARGS[@]}"
 
+      - name: 📝 Collect Release Notes
+        id: notes
+        env:
+          NOTES_PATH: ${{ steps.version_bump.outputs.notes_path }}
+        run: |
+          DELIMITER="notes_$(openssl rand -hex 16)"
+          {
+            echo "notes<<$DELIMITER"
+            cat "$NOTES_PATH"
+            echo "$DELIMITER"
+          } >> "$GITHUB_OUTPUT"
+
       - name: 🧪 Run Automated Tests
-        if: hashFiles('.ci/actions/run-tests/action.yml') != ''
-        uses: ./.ci/actions/run-tests
+        if: hashFiles('.github/actions/run-tests/action.yml') != ''
+        uses: ./.github/actions/run-tests
 
       - name: ✏️ Prepare Release Codebase Changes
-        if: ${{ inputs.dry_run != true && hashFiles('.ci/actions/prepare-release/action.yml') != '' }}
-        uses: ./.ci/actions/prepare-release
+        if: ${{ inputs.dry_run != true && hashFiles('.github/actions/prepare-release/action.yml') != '' }}
+        uses: ./.github/actions/prepare-release
         with:
           version: ${{ steps.version_bump.outputs.version }}
           is_prerelease: 'false'
 
-      - name: 🚀 Deploy Production Release
-        if: ${{ inputs.dry_run != true && hashFiles('.ci/actions/deploy/action.yml') != '' }}
-        uses: ./.ci/actions/deploy
-        with:
-          target: production
-          version: ${{ steps.version_bump.outputs.version }}
-
       - name: 🏷️ Commit, Tag & Push to Main
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version_bump.outputs.version }}
+          BUMP: ${{ steps.version_bump.outputs.bump }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          VERSION="${{ steps.version_bump.outputs.version }}"
           if [ -z "$VERSION" ]; then
             echo "Error: Version not set by version_bump step." >&2
             exit 1
           fi
 
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
+          if [ "$DRY_RUN" = "true" ]; then
             echo "=== DRY RUN RELEASE PREVIEW ==="
-            echo "Bump Level:     ${{ steps.version_bump.outputs.bump }}"
-            echo "Target Version: v$VERSION"
-            echo "Commit Message: chore(release): v$VERSION"
-            echo "Git Tag:        v$VERSION"
-            echo "Target Branch:  main"
-            echo "GitHub Release: v$VERSION"
-            echo "Dry run enabled: no commits, tags, or GitHub releases were published."
+            echo "Bump:    $BUMP"
+            echo "Version: v$VERSION"
+            echo "Target:  origin/main"
+            echo "Commit, Tag & Push skipped in dry run."
             exit 0
           fi
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          
-          echo "Releasing version: v$VERSION"
-          
+
           git add -u
           git commit -m "chore(release): v$VERSION"
           git tag -a "v$VERSION" -m "Release v$VERSION"
-          git push origin main
-          git push origin "v$VERSION"
 
-          # Create GitHub Release
-          CHANGELOG_NOTES="${{ steps.version_bump.outputs.notes_path }}"
-          if [ -f "$CHANGELOG_NOTES" ] && [ -s "$CHANGELOG_NOTES" ]; then
-            gh release create "v$VERSION"               --title "Release v$VERSION"               --notes-file "$CHANGELOG_NOTES"
-          else
-            gh release create "v$VERSION"               --title "Release v$VERSION"               --generate-notes
+          # Either both the commit and the tag arrive, or neither does.
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/v$VERSION"
+
+  publish:
+    name: 📦 Deploy & Publish
+    needs: release
+    if: ${{ inputs.dry_run != true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: github-workflows-release-publish
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.release.outputs.version }}
+    steps:
+      - name: 📥 Checkout release tag
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/v${{ needs.release.outputs.version }}
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🚀 Deploy Production Release
+        if: hashFiles('.github/actions/deploy/action.yml') != ''
+        uses: ./.github/actions/deploy
+        with:
+          target: production
+          version: ${{ needs.release.outputs.version }}
+
+      - name: 📦 Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NOTES: ${{ needs.release.outputs.notes }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Release v$VERSION already exists (re-run)."
+            exit 0
           fi
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/release-notes.md"
+          gh release create "v$VERSION" \
+            --verify-tag \
+            --title "Release v$VERSION" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            --generate-notes
 EOF
   else
     cat << 'EOF' > "$REPO_ROOT/.github/workflows/release.yml"
@@ -362,6 +451,11 @@ name: 🏷️ Release
 on:
   workflow_dispatch:
     inputs:
+      version:
+        description: 'Exact version (X.Y.Z), empty = infer from CHANGELOG.md'
+        required: false
+        default: ''
+        type: string
       dry_run:
         description: 'Dry run (preview release without committing, tagging, or pushing)'
         required: false
@@ -373,10 +467,10 @@ permissions:
 
 jobs:
   release:
-    uses: treevg/github-workflows/.github/workflows/release.yml@v2
+    uses: treevg/github-workflows/.github/workflows/release.yml@v3
     with:
+      version: ${{ inputs.version }}
       dry_run: ${{ inputs.dry_run }}
-    secrets: inherit
 EOF
   fi
 fi
@@ -406,17 +500,23 @@ permissions:
 
 jobs:
   snapshot:
-    name: 🚀 Create Snapshot Pre-Release
+    name: 🧪 Create Snapshot Pre-Release
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: ${{ inputs.dry_run && format('snapshot-dry-run-{0}', github.run_id) || 'github-workflows-snapshot' }}
+      cancel-in-progress: false
+    outputs:
+      version: ${{ steps.version_bump.outputs.version }}
     steps:
       - name: 📥 Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: 🐍 Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.x'
 
@@ -425,73 +525,100 @@ jobs:
         env:
           SNAPSHOT_BRANCH: ${{ github.ref_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           ARGS=(snapshot --branch "$SNAPSHOT_BRANCH" --default-branch "$DEFAULT_BRANCH")
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
+          if [ "$DRY_RUN" = "true" ]; then
             ARGS+=(--dry-run)
           fi
           python3 .github/scripts/release_version.py "${ARGS[@]}"
 
       - name: 🧪 Run Automated Tests
-        if: ${{ inputs.run_tests != false && hashFiles('.ci/actions/run-tests/action.yml') != '' }}
-        uses: ./.ci/actions/run-tests
+        if: ${{ inputs.run_tests != false && hashFiles('.github/actions/run-tests/action.yml') != '' }}
+        uses: ./.github/actions/run-tests
 
       - name: ✏️ Prepare Snapshot Codebase Changes
-        if: ${{ inputs.dry_run != true && hashFiles('.ci/actions/prepare-release/action.yml') != '' }}
-        uses: ./.ci/actions/prepare-release
+        if: ${{ inputs.dry_run != true && hashFiles('.github/actions/prepare-release/action.yml') != '' }}
+        uses: ./.github/actions/prepare-release
         with:
           version: ${{ steps.version_bump.outputs.version }}
           is_prerelease: 'true'
 
-      - name: 🧪 Deploy Snapshot / Staging
-        if: ${{ inputs.dry_run != true && hashFiles('.ci/actions/deploy/action.yml') != '' }}
-        uses: ./.ci/actions/deploy
-        with:
-          target: staging
-          version: ${{ steps.version_bump.outputs.version }}
-
-      - name: 🏷️ Tag & Publish Pre-Release
+      - name: 🏷️ Commit, Tag & Push Snapshot
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CURRENT_BRANCH: ${{ github.ref_name }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+          VERSION: ${{ steps.version_bump.outputs.version }}
+          BUMP: ${{ steps.version_bump.outputs.bump }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          VERSION="${{ steps.version_bump.outputs.version }}"
           if [ -z "$VERSION" ]; then
             echo "Error: Version not set by version_bump step." >&2
             exit 1
           fi
 
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
+          if [ "$DRY_RUN" = "true" ]; then
             echo "=== DRY RUN SNAPSHOT PREVIEW ==="
-            echo "Bump Level:       ${{ steps.version_bump.outputs.bump }}"
+            echo "Bump Level:       $BUMP"
             echo "Snapshot Version: v$VERSION"
-            echo "Branch Ref:       $CURRENT_BRANCH"
-            echo "Git Tag:          v$VERSION"
-            echo "GitHub Release:   v$VERSION (pre-release)"
-            echo "Dry run enabled: no tags or pre-releases were published."
+            echo "Branch Target:    origin/$CURRENT_BRANCH"
+            echo "Tag & Pre-Release creation skipped in dry run."
             exit 0
           fi
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
+          REFS=("refs/tags/v$VERSION")
           if ! git diff --quiet || ! git diff --staged --quiet; then
             git add -u
             git commit -m "chore(snapshot): prepare v$VERSION"
             if [ "$CURRENT_BRANCH" != "$DEFAULT_BRANCH" ]; then
-              git push origin "HEAD:$CURRENT_BRANCH"
+              REFS+=("HEAD:refs/heads/$CURRENT_BRANCH")
             else
               echo "Skipping branch push on default branch '$DEFAULT_BRANCH'; prepared commit will be tagged as v$VERSION."
             fi
           fi
 
-          echo "Publishing snapshot: v$VERSION (branch: $CURRENT_BRANCH)"
+          git tag -a "v$VERSION" -m "Snapshot v$VERSION"
+          git push --atomic origin "${REFS[@]}"
 
-          git tag -a "v$VERSION" -m "Snapshot release v$VERSION"
-          git push origin "v$VERSION"
+  publish:
+    name: 📦 Deploy & Publish Pre-Release
+    needs: snapshot
+    if: ${{ inputs.dry_run != true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: github-workflows-snapshot-publish
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.snapshot.outputs.version }}
+    steps:
+      - name: 📥 Checkout snapshot tag
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/v${{ needs.snapshot.outputs.version }}
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: 🧪 Deploy Snapshot / Staging
+        if: hashFiles('.github/actions/deploy/action.yml') != ''
+        uses: ./.github/actions/deploy
+        with:
+          target: staging
+          version: ${{ needs.snapshot.outputs.version }}
+
+      - name: 📦 Publish GitHub Pre-Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Pre-release v$VERSION already exists (re-run)."
+            exit 0
+          fi
           gh release create "v$VERSION" \
+            --verify-tag \
             --title "Release v$VERSION" \
             --prerelease \
             --generate-notes
@@ -519,18 +646,17 @@ permissions:
 
 jobs:
   snapshot:
-    uses: treevg/github-workflows/.github/workflows/snapshot.yml@v2
+    uses: treevg/github-workflows/.github/workflows/snapshot.yml@v3
     with:
       run_tests: ${{ inputs.run_tests }}
       dry_run: ${{ inputs.dry_run }}
-    secrets: inherit
 EOF
   fi
 fi
 
 # 4. Composite Action: Run Tests Stub
-if should_write ".ci/actions/run-tests/action.yml"; then
-cat << 'EOF' > "$REPO_ROOT/.ci/actions/run-tests/action.yml"
+if should_write ".github/actions/run-tests/action.yml"; then
+cat << 'EOF' > "$REPO_ROOT/.github/actions/run-tests/action.yml"
 name: '🧪 Run Automated Tests'
 description: 'Runs project-specific automated test suite'
 
@@ -549,8 +675,8 @@ EOF
 fi
 
 # 5. Composite Action: Prepare Release Codebase Changes
-if should_write ".ci/actions/prepare-release/action.yml"; then
-cat << 'EOF' > "$REPO_ROOT/.ci/actions/prepare-release/action.yml"
+if should_write ".github/actions/prepare-release/action.yml"; then
+cat << 'EOF' > "$REPO_ROOT/.github/actions/prepare-release/action.yml"
 name: '✏️ Prepare Release Codebase Changes'
 description: 'Applies on-the-fly codebase modifications before release commits (e.g., bumping package.json, Cargo.toml, or version constants)'
 
@@ -599,8 +725,8 @@ EOF
 fi
 
 # 6. Composite Action: Deploy Execution Stub
-if should_write ".ci/actions/deploy/action.yml"; then
-cat << 'EOF' > "$REPO_ROOT/.ci/actions/deploy/action.yml"
+if should_write ".github/actions/deploy/action.yml"; then
+cat << 'EOF' > "$REPO_ROOT/.github/actions/deploy/action.yml"
 name: '🚀 Deploy Artifact'
 description: 'Executes deployment steps for staging snapshots or production releases'
 
@@ -692,6 +818,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 CHANGELOG_PATH = Path("CHANGELOG.md")
@@ -802,6 +929,22 @@ def detect_bump_from_changelog(path=CHANGELOG_PATH):
     return RANK_TO_BUMP[bump_rank], reasons
 
 
+def limit_bump_before_v1(bump_type, current_version):
+    """Treat breaking changes as a minor bump while the project is still at 0.y.z (SemVer, clause 4)."""
+    if bump_type == "major" and parse_semver(current_version)[0] == 0:
+        return "minor"
+    return bump_type
+
+
+def write_release_notes(path=CHANGELOG_PATH):
+    """Write the '## [unreleased]' body to a file outside the repository and return its path."""
+    section = extract_unreleased_section(read_text(path)) or ""
+    notes = re.sub(r"<!--.*?-->", "", section, flags=re.DOTALL).strip()
+    notes_path = Path(os.environ.get("RUNNER_TEMP") or tempfile.mkdtemp()) / "release-notes.md"
+    notes_path.write_text(f"{notes}\n" if notes else "", encoding="utf-8")
+    return notes_path
+
+
 def parse_semver(version_str):
     parts = version_str.split(".")
     if len(parts) != 3:
@@ -837,6 +980,20 @@ def bump_semver(current_version, bump_type):
     if bump_type == "patch":
         return f"{major}.{minor}.{patch + 1}"
     raise ValueError(f"Unknown bump type: '{bump_type}'. Expected 'patch', 'minor', or 'major'.")
+
+
+def validate_explicit_version(version_str, current_version):
+    """Return an explicitly requested version as X.Y.Z, or raise if it is malformed, not newer, or taken."""
+    match = SEMVER_RE.match(version_str.strip())
+    if not match:
+        raise ValueError(f"Version '{version_str}' is not in SemVer format (X.Y.Z).")
+    requested = tuple(int(part) for part in match.groups())
+    version = ".".join(str(part) for part in requested)
+    if requested <= parse_semver(current_version):
+        raise ValueError(f"Version {version} must be higher than the latest version {current_version}.")
+    if git("tag", "-l", f"v{version}", version).strip():
+        raise ValueError(f"Tag for version {version} already exists.")
+    return version
 
 
 def resolve_branch(explicit_branch=None):
@@ -907,6 +1064,11 @@ def main():
         help="Repository default branch name (snapshots from this branch use 'rc', default: main)",
     )
     parser.add_argument(
+        "--version",
+        default=None,
+        help="Exact version for 'release' (X.Y.Z) instead of the bump inferred from CHANGELOG.md",
+    )
+    parser.add_argument(
         "-n",
         "--dry-run",
         action="store_true",
@@ -916,6 +1078,11 @@ def main():
 
     current_stable = get_latest_stable_version()
     detected_bump, reasons = detect_bump_from_changelog()
+    limited_bump = limit_bump_before_v1(detected_bump, current_stable)
+    if limited_bump != detected_bump:
+        detected_bump = limited_bump
+        reasons.append("minor instead of major before 1.0.0")
+    notes_path = None
     prefix = "[Dry Run] " if args.dry_run else ""
 
     if args.action == "snapshot":
@@ -944,9 +1111,20 @@ def main():
             )
             sys.exit(1)
 
-        resolved_bump = detected_bump
-        new_version = bump_semver(current_stable, resolved_bump)
-        print(f"{prefix}Release (bump={resolved_bump} [CHANGELOG.md: {', '.join(reasons)}]): {current_stable} -> {new_version}")
+        if args.version:
+            resolved_bump = "explicit"
+            try:
+                new_version = validate_explicit_version(args.version, current_stable)
+            except ValueError as error:
+                print(f"Error: {error}", file=sys.stderr)
+                sys.exit(1)
+            bump_source = "--version"
+        else:
+            resolved_bump = detected_bump
+            new_version = bump_semver(current_stable, resolved_bump)
+            bump_source = f"CHANGELOG.md: {', '.join(reasons)}"
+        print(f"{prefix}Release (bump={resolved_bump} [{bump_source}]): {current_stable} -> {new_version}")
+        notes_path = write_release_notes()
         if args.dry_run:
             print(f"{prefix}CHANGELOG.md would be updated with: ## [{new_version}] -- {datetime.date.today().isoformat()}")
         else:
@@ -957,6 +1135,8 @@ def main():
         with open(github_output, "a", encoding="utf-8") as f:
             f.write(f"version={new_version}\n")
             f.write(f"bump={resolved_bump}\n")
+            if notes_path:
+                f.write(f"notes_path={notes_path}\n")
 
     status_msg = "previewed" if args.dry_run else "prepared"
     print(f"Version v{new_version} {status_msg} successfully.")
@@ -979,20 +1159,6 @@ fi
 if [ -d "$REPO_ROOT/tools" ]; then
   rm -f "$REPO_ROOT/tools/release_version.py"
   rmdir "$REPO_ROOT/tools" 2>/dev/null || true
-fi
-
-# Migrate legacy .github/actions/ to .ci/actions/ if present
-if [ -d "$REPO_ROOT/.github/actions" ]; then
-  mkdir -p "$REPO_ROOT/.ci/actions"
-  for action_dir in "$REPO_ROOT/.github/actions"/*; do
-    if [ -d "$action_dir" ]; then
-      base_action=$(basename "$action_dir")
-      if [ ! -d "$REPO_ROOT/.ci/actions/$base_action" ]; then
-        mv "$action_dir" "$REPO_ROOT/.ci/actions/$base_action"
-      fi
-    fi
-  done
-  rmdir "$REPO_ROOT/.github/actions" 2>/dev/null || true
 fi
 
 # 4. CHANGELOG.md
@@ -1028,7 +1194,7 @@ if [ "$UPDATE" = true ]; then
   if [ "$STANDALONE" = true ]; then
     echo "The standalone CI/CD workflows and .github/scripts/release_version.py were updated."
   else
-    echo "The CI/CD workflows were updated to call treevg/github-workflows@v2."
+    echo "The CI/CD workflows were updated to call treevg/github-workflows@v3."
   fi
   echo "Existing custom actions and CHANGELOG.md were preserved intact."
 else
@@ -1040,15 +1206,15 @@ else
     echo "  - Standalone branch snapshot pipeline (.github/workflows/snapshot.yml)"
     echo "  - Standalone Keep a Changelog manager (.github/scripts/release_version.py & CHANGELOG.md)"
   else
-    echo "  - Reusable CI workflow caller (.github/workflows/ci.yml -> treevg/github-workflows@v2)"
-    echo "  - Reusable SemVer release workflow caller (.github/workflows/release.yml -> treevg/github-workflows@v2)"
-    echo "  - Reusable branch snapshot workflow caller (.github/workflows/snapshot.yml -> treevg/github-workflows@v2)"
+    echo "  - Reusable CI workflow caller (.github/workflows/ci.yml -> treevg/github-workflows@v3)"
+    echo "  - Reusable SemVer release workflow caller (.github/workflows/release.yml -> treevg/github-workflows@v3)"
+    echo "  - Reusable branch snapshot workflow caller (.github/workflows/snapshot.yml -> treevg/github-workflows@v3)"
     echo "  - Keep a Changelog template (CHANGELOG.md)"
   fi
-  echo "  - Test suite execution hook (.ci/actions/run-tests/action.yml)"
-  echo "  - Codebase preparation hook (.ci/actions/prepare-release/action.yml)"
-  echo "  - Deployment execution hook (.ci/actions/deploy/action.yml)"
+  echo "  - Test suite execution hook (.github/actions/run-tests/action.yml)"
+  echo "  - Codebase preparation hook (.github/actions/prepare-release/action.yml)"
+  echo "  - Deployment execution hook (.github/actions/deploy/action.yml)"
   echo "  - Git tag-based versioning (no VERSION file needed)"
 fi
 echo ""
-echo "Setup is ready! Customize test, codebase preparation, and deploy steps in .ci/actions/."
+echo "Setup is ready! Customize test, codebase preparation, and deploy steps in .github/actions/."

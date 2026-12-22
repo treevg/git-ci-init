@@ -10,19 +10,18 @@ When you run `git ci-init` in any repository, it equips the project with:
 
 ```text
 your-repo/
-├── .ci/
-│   └── actions/
-│       ├── run-tests/
-│       │   └── action.yml         # Test suite execution composite action (stub to plug in custom tests)
-│       ├── prepare-release/
-│       │   └── action.yml         # On-the-fly codebase preparation (e.g. bumping package.json / Cargo.toml)
-│       └── deploy/
-│           └── action.yml         # Deployment execution composite action (staging snapshots & prod releases)
 ├── .github/
+│   ├── actions/
+│   │   ├── run-tests/
+│   │   │   └── action.yml         # Test suite execution composite action (stub to plug in custom tests)
+│   │   ├── prepare-release/
+│   │   │   └── action.yml         # On-the-fly codebase preparation (e.g. bumping package.json / Cargo.toml)
+│   │   └── deploy/
+│   │       └── action.yml         # Deployment execution composite action (staging snapshots & prod releases)
 │   └── workflows/
-│       ├── ci.yml                 # Reusable CI caller invoking treevg/github-workflows@v2
-│       ├── release.yml            # Reusable Release caller invoking treevg/github-workflows@v2
-│       └── snapshot.yml           # Reusable Snapshot caller invoking treevg/github-workflows@v2
+│       ├── ci.yml                 # Reusable CI caller invoking treevg/github-workflows@v3
+│       ├── release.yml            # Reusable Release caller invoking treevg/github-workflows@v3
+│       └── snapshot.yml           # Reusable Snapshot caller invoking treevg/github-workflows@v3
 └── CHANGELOG.md                   # Keep a Changelog template with the ## [unreleased] placeholder
 ```
 
@@ -81,7 +80,7 @@ Bootstraps self-contained workflows and embeds `release_version.py` locally with
 
 | Flag | Description |
 | :--- | :--- |
-| `-u`, `--update` | Update workflows and tools without overwriting `CHANGELOG.md` or custom actions in `.ci/actions/`. |
+| `-u`, `--update` | Update workflows and tools without overwriting `CHANGELOG.md` or custom actions in `.github/actions/`. |
 | `-s`, `--standalone` | Scaffold self-contained, dependency-less CI (embeds release scripts locally with zero external repo dependency). |
 | `-n`, `--dry-run` | Preview files that would be created without writing them. |
 | `-f`, `--force` | Overwrite existing files (CI workflows, version, changelog). |
@@ -93,19 +92,19 @@ Bootstraps self-contained workflows and embeds `release_version.py` locally with
 ## The Bootstrapped Components
 
 ### 1. Matrix CI Caller Workflow (`.github/workflows/ci.yml`)
-Thin caller workflow invoking `treevg/github-workflows/.github/workflows/ci.yml@v2` to execute cross-platform matrix testing (Ubuntu + macOS) and PR changelog validation.
+Thin caller workflow invoking `treevg/github-workflows/.github/workflows/ci.yml@v3` to execute cross-platform matrix testing (Ubuntu + macOS) and PR changelog validation.
 
 ### 2. SemVer Release Caller Workflow (`.github/workflows/release.yml`)
-Thin caller workflow invoking `treevg/github-workflows/.github/workflows/release.yml@v2` for official changelog-driven SemVer releases on `main`, automatically inferring `major`, `minor`, or `patch` from `## [unreleased]` in `CHANGELOG.md`, running test/prep/deploy hooks, atomic commit/tag, and GitHub Releases.
+Thin caller workflow invoking `treevg/github-workflows/.github/workflows/release.yml@v3` for official changelog-driven SemVer releases on `main`, automatically inferring `major`, `minor`, or `patch` from `## [unreleased]` in `CHANGELOG.md`, running test/prep/deploy hooks, atomic commit/tag, and GitHub Releases.
 
 ### 3. Branch Snapshot Caller Workflow (`.github/workflows/snapshot.yml`)
-Thin caller workflow invoking `treevg/github-workflows/.github/workflows/snapshot.yml@v2` for changelog-driven pre-releases (falling back to `patch` when `## [unreleased]` is empty), running test/prep/staging deploy hooks, and GitHub Pre-Releases.
+Thin caller workflow invoking `treevg/github-workflows/.github/workflows/snapshot.yml@v3` for changelog-driven pre-releases (falling back to `patch` when `## [unreleased]` is empty), running test/prep/staging deploy hooks, and GitHub Pre-Releases.
 
-### 4. Modular Test Action Stub (`.ci/actions/run-tests/action.yml`)
+### 4. Modular Test Action Stub (`.github/actions/run-tests/action.yml`)
 A composite GitHub Action invoked by `ci.yml`, `release.yml`, and `snapshot.yml`. Houses the test execution commands (e.g., pytest, npm test, cargo test, ./tests/run_tests.sh) in a single shared file so tests are configured in one place across all workflows.
 
-### 5. Modular Codebase Preparation Stub (`.ci/actions/prepare-release/action.yml`)
+### 5. Modular Codebase Preparation Stub (`.github/actions/prepare-release/action.yml`)
 A composite GitHub Action invoked prior to committing releases and snapshots. Allows applying on-the-fly modifications to the codebase (e.g., bumping `package.json`, `Cargo.toml`, or source version constants). Any modified tracked files are automatically committed into the release.
 
-### 6. Modular Deploy Action Stub (`.ci/actions/deploy/action.yml`)
+### 6. Modular Deploy Action Stub (`.github/actions/deploy/action.yml`)
 A composite GitHub Action invoked directly at the end of `release.yml` (production) and `snapshot.yml` (staging). Houses deployment logic for package registries (npm/PyPI), Docker containers, cloud deployments, and notifications. Automatically skipped during dry runs.
